@@ -65,6 +65,53 @@ IntuneWinAppUtil.exe -c "C:\IntuneSource\GTG-Printers" -s "Install-Printers.ps1"
 * **Enforce script signature check and display**: No
 * *(Detects whether `L-Kopiator`, `TB-Kopiator`, and `PB-Kopiator` are all active in the user profile)*.
 
+### 6. Requirements
+* **Operating system architecture**: 64-bit (`x64`, `ARM64`) and 32-bit (`x86`)
+* **Minimum operating system**: Windows 10 1607 (Build 14393) or later / Windows 11
+* **Disk space required**: 15 MB
+* **Prerequisites**: Windows PowerShell 5.1 (`powershell.exe`) and local Print Spooler service
+
+### 7. Assignment Strategies
+* **Available for enrolled devices (Recommended for Company Portal)**:
+  * Target user groups (e.g. `All-Students`, `All-Staff`).
+  * Enables self-service installation through Company Portal. Users click "Install" at their convenience when on campus.
+  * Thanks to `-PauseOnError`, the installation completes silently when successful, and automatically pops up the diagnostic failure notice if attempted off-campus or if a policy block occurs.
+* **Required deployments**:
+  * Target device or user groups for mandatory deployment.
+  * When off-campus, the pre-flight check returns exit code `2`, causing Intune to automatically schedule a retry on the next policy sync without reporting a permanent failure.
+
+### 8. Intune Win32 App Lifecycle Architecture
+
+```text
+[ Microsoft Intune Admin Center ]
+  │
+  ├─► Packages repository files into .intunewin via IntuneWinAppUtil.exe
+  └─► Deploys Win32 App targeted to Student/Staff Azure AD groups
+        │
+        ▼ (Intune Management Extension sync)
+[ Client Workstation: Detect-Printers.ps1 ]
+  │
+  ├──► All 3 copiers mapped in user profile ──► Exit 0 (App marked as Installed)
+  │
+  └──► One or more copiers missing ──────────► Exit 1 (Triggers installation)
+        │
+        ▼ (User clicks "Install" in Company Portal)
+[ Execution: Install-Printers.ps1 -PauseOnError ]
+        │
+        ├──► Port 445 Reachable (On-Campus / VPN):
+        │      ├─ 1. Verifies local Print Spooler & clears corrupt caches
+        │      ├─ 2. Auto-provisions Point-and-Print server trust (if Admin)
+        │      ├─ 3. Maps queues via 4-tier engine fallback (WMI/Cmdlet/COM/API)
+        │      ├─ 4. Locks offline-safe default printer (0ms PDF dialogs)
+        │      └─ 5. Closes silently with Exit 0 ──► Company Portal: Installed
+        │
+        └──► Port 445 Blocked (Off-Campus / Untrusted Wi-Fi):
+               ├─ 1. Detects non-interactive / hidden console host
+               ├─ 2. Pops up visible interactive error notice window on desktop
+               ├─ 3. Explains root cause: "Connect to GTC Student/Staff Wi-Fi"
+               └─ 4. User presses key ──► Closes and exits with Exit 2 (Retry scheduled)
+```
+
 ---
 
 ## Standalone / Manual Usage (Windows)
