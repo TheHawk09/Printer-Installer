@@ -112,6 +112,26 @@ IntuneWinAppUtil.exe -c "C:\IntuneSource\GTG-Printers" -s "Install-Printers.ps1"
                └─ 4. User presses key ──► Closes and exits with Exit 2 (Retry scheduled)
 ```
 
+### 9. Intune Return Code Mapping
+Configure the return codes below under the **Program** configuration step in the Microsoft Intune Admin Center to ensure Intune correctly interprets script exit codes:
+
+| Return Code | Code Type | Description | Intune Agent Behavior |
+| :--- | :--- | :--- | :--- |
+| **`0`** | **Success** | All copiers mapped successfully and offline-safe default set | Marks Win32 app as **Installed** in Company Portal and Endpoint Manager. |
+| **`2`** | **Fast Retry** | Pre-flight SMB/RPC Port 445 check failed (client off-campus or disconnected) | Intune marks deployment as pending retry on next policy sync without reporting failure to administrator. |
+| **`1`** | **Failed** | General failure (spooler stopped, RPC failure, or unhandled exception) | Reports failure in Company Portal; administrator can inspect diagnostic log for root cause. |
+| **`1707`** | **Success** | Standard Win32 success code (no reboot required) | Marks Win32 app as **Installed**. |
+
+### 10. Intune Management Extension (IME) Log Correlation
+When diagnosing Win32 app deployments, correlate Intune's client agent log with the installer's local diagnostic log:
+
+* **Intune Agent Log**: `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\IntuneManagementExtension.log`
+  * Contains Win32 app detection status (`Detect-Printers.ps1`), command execution lines, process exit codes, and retry scheduling.
+  * Search for `[Win32App]` or `Detect-Printers.ps1` to view detection output (`Installed` -> exit 0; empty/error -> exit 1).
+* **Installer Diagnostic Log**: `%LOCALAPPDATA%\GTG-Printers\PrinterInstaller.log`
+  * Contains timestamped multi-tier engine fallback traces (WMI, Add-Printer, COM, API), network pre-flight status, Point-and-Print policy checks, and Spooler telemetry.
+  * Can be opened directly on the client workstation by running `.\Install-Printers.ps1 -ShowLog`.
+
 ---
 
 ## Standalone / Manual Usage (Windows)
@@ -556,3 +576,6 @@ All scripts implement rigorous defenses against common software vulnerabilities 
 | **`CUPS SMB Missing`** | **BACKEND NOT FOUND** | Linux CUPS lacks the `smb` backend (`smbspool`). | Install `samba-client` / `smbclient`; on NixOS enable `services.gtg-printers.enable = true` (which provides `smbBackend` automatically). |
 | **`NT_STATUS_ACCESS_DENIED`** | **AUTH REQUIRED** | Print server rejected unauthenticated access; local Linux user is not domain-joined. | Pass `--user <gtg_username>` / `-u` to prompt for password, set `GTG_USER` and `GTG_PASSWORD`, or save credentials to `~/.config/GTG-Printers/credentials` (`chmod 600`). |
 | **`PaperCut Stopped`** | **JOB NOT RELEASING** | Printer mapped, but jobs do not release at the physical copier. | Launch the PaperCut client (`pc-client.exe` / `pc-client`) and sign in with GTG credentials. |
+| **`Intune Exit Code 2`** | **PRE-FLIGHT RETRY** | Pre-flight SMB/RPC check failed (device off-campus or disconnected). | Connect to school Wi-Fi (`GTC Student` / `GTC Staff`) or school VPN. Intune automatically schedules a retry on next sync. |
+| **`Intune Exit Code 1`** | **DEPLOYMENT FAILED** | Spooler service stopped, RPC failure, or policy execution error. | Open `%LOCALAPPDATA%\GTG-Printers\PrinterInstaller.log` or run `.\Install-Printers.ps1 -ShowLog` for root cause diagnostics. |
+| **`Detection Fails`** | **COPIER MISSING** | One or more copiers (`L-Kopiator`, `TB-Kopiator`, `PB-Kopiator`) missing from user profile. | Run `.\Detect-Printers.ps1` to verify missing queues; re-run installer to complete profile mapping. |d
